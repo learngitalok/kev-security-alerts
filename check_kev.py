@@ -74,16 +74,8 @@ def send_alert(vuln):
             "to": WA_TO_NUMBER,
             "type": "template",
             "template": {
-                "name": WA_TEMPLATE_NAME,
+                "name": "hello_world",
                 "language": {"code": "en"},
-                "components": [
-                    {
-                        "type": "body",
-                        "parameters": [
-                            {"type": "text", "text": wa_text}
-                        ],
-                    }
-                ],
             },
         }
         wa_headers = {
