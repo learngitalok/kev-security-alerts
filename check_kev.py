@@ -59,16 +59,31 @@ def send_alert(vuln):
         tg_resp = requests.post(tg_url, json=tg_payload, timeout=10)
         tg_resp.raise_for_status()
 
-    # 3. Send to WhatsApp (Meta Cloud API - Temporary hello_world test)
+    # 3. Send to WhatsApp (Meta Cloud API)
     if WA_TOKEN and WA_PHONE_ID and WA_TO_NUMBER:
         wa_url = f"https://graph.facebook.com/{WA_API_VERSION}/{WA_PHONE_ID}/messages"
+        # WhatsApp template parameters do not allow raw newlines inside a single variable
+        wa_text = (
+            f"{cve_id} ({vuln['vendorProject']} - {vuln['product']}) | "
+            f"{vuln['vulnerabilityName']} | "
+            f"Due: {vuln['dueDate']} | "
+            f"https://nvd.nist.gov/vuln/detail/{cve_id}"
+        )
         wa_payload = {
             "messaging_product": "whatsapp",
             "to": WA_TO_NUMBER,
             "type": "template",
             "template": {
-                "name": "hello_world",
-                "language": {"code": "en_US"},
+                "name": WA_TEMPLATE_NAME,
+                "language": {"code": "en"},
+                "components": [
+                    {
+                        "type": "body",
+                        "parameters": [
+                            {"type": "text", "text": wa_text}
+                        ],
+                    }
+                ],
             },
         }
         wa_headers = {
@@ -76,9 +91,7 @@ def send_alert(vuln):
             "Content-Type": "application/json",
         }
         wa_resp = requests.post(wa_url, headers=wa_headers, json=wa_payload, timeout=10)
-        if not wa_resp.ok:
-            print(f"WhatsApp API Error {wa_resp.status_code}: {wa_resp.text}")
-            wa_resp.raise_for_status()
+        wa_resp.raise_for_status()
 
 
 def main():
