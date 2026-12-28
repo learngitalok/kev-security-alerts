@@ -16,7 +16,8 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 WA_TOKEN = os.environ.get("WA_TOKEN")
 WA_PHONE_ID = os.environ.get("WA_PHONE_ID")
 WA_TO_NUMBER = os.environ.get("WA_TO_NUMBER")
-WA_TEMPLATE_NAME = "cve_alert"
+## WA_TEMPLATE_NAME = "cve_alert"
+WA_TEMPLATE_NAME = "hello_world"
 WA_API_VERSION = "v26.0"
 
 REQUEST_TIMEOUT = 30
@@ -138,21 +139,31 @@ def dispatch_notification(title, body, wa_text, severity, source):
         }
         recipients = [num.strip() for num in WA_TO_NUMBER.split(",") if num.strip()]
         for recipient in recipients:
-            wa_payload = {
-                "messaging_product": "whatsapp",
-                "to": recipient,
-                "type": "template",
-                "template": {
-                    "name": WA_TEMPLATE_NAME,
-                    "language": {"code": "en"},
-                    "components": [
-                        {
-                            "type": "body",
-                            "parameters": [{"type": "text", "text": wa_text}],
-                        }
-                    ],
-                },
-            }
+          #  wa_payload = {
+          #      "messaging_product": "whatsapp",
+          #      "to": recipient,
+          #      "type": "template",
+          #      "template": {
+          #          "name": WA_TEMPLATE_NAME,
+          #          "language": {"code": "en"},
+          #          "components": [
+          #              {
+          #                  "type": "body",
+          #                  "parameters": [{"type": "text", "text": wa_text}],
+          #              }
+          #          ],
+          #      },
+          #  }
+
+          wa_payload = {
+               "messaging_product": "whatsapp",
+               "to": recipient,
+               "type": "template",
+               "template": {
+                   "name": WA_TEMPLATE_NAME,
+                   "language": {"code": "en_US"},
+                       },
+             }  
             try:
                 wa_resp = requests.post(
                     wa_url,
