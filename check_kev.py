@@ -16,11 +16,8 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 WA_TOKEN = os.environ.get("WA_TOKEN")
 WA_PHONE_ID = os.environ.get("WA_PHONE_ID")
 WA_TO_NUMBER = os.environ.get("WA_TO_NUMBER")
-## WA_TEMPLATE_NAME = "cve_alert"
-WA_TEMPLATE_NAME = "hello_world"
+WA_TEMPLATE_NAME = "cve_alert"
 WA_API_VERSION = "v26.0"
-
-REQUEST_TIMEOUT = 30
 
 
 def load_seen():
@@ -40,9 +37,7 @@ def get_cvss_info(cve_id):
     if not cve_id or not cve_id.startswith("CVE-"):
         return None, "UNKNOWN"
     try:
-        resp = requests.get(
-            NVD_API_URL, params={"cveId": cve_id}, timeout=REQUEST_TIMEOUT
-        )
+        resp = requests.get(NVD_API_URL, params={"cveId": cve_id}, timeout=10)
         resp.raise_for_status()
         vulns = resp.json().get("vulnerabilities", [])
         if not vulns:
@@ -74,9 +69,7 @@ def get_epss_score(cve_id):
     if not cve_id or not cve_id.startswith("CVE-"):
         return "N/A"
     try:
-        resp = requests.get(
-            EPSS_API_URL, params={"cve": cve_id}, timeout=REQUEST_TIMEOUT
-        )
+        resp = requests.get(EPSS_API_URL, params={"cve": cve_id}, timeout=10)
         resp.raise_for_status()
         data = resp.json().get("data", [])
         if data:
@@ -102,32 +95,26 @@ def dispatch_notification(title, body, wa_text, severity, source):
     """Route notifications to Discord, Telegram, and WhatsApp based on source & severity."""
     # 1. Discord — send everything
     if WEBHOOK_URL:
-        try:
-            if "discord.com" in WEBHOOK_URL:
-                payload = {"content": f"**{title}**\n{body.replace('*', '**')}"}
-            else:
-                payload = {"text": f"*{title}*\n{body}"}
-            resp = requests.post(WEBHOOK_URL, json=payload, timeout=REQUEST_TIMEOUT)
-            resp.raise_for_status()
-        except requests.RequestException as e:
-            print(f"Discord notification failed: {e}")
+        if "discord.com" in WEBHOOK_URL:
+            payload = {"content": f"**{title}**\n{body.replace('*', '**')}"}
+        else:
+            payload = {"text": f"*{title}*\n{body}"}
+        resp = requests.post(WEBHOOK_URL, json=payload, timeout=10)
+        resp.raise_for_status()
 
     # 2. Telegram — CISA KEV (except LOW) + CRITICAL GHSA
     send_tg = (source == "CISA_KEV" and severity != "LOW") or (
         source == "GHSA" and severity == "CRITICAL"
     )
     if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID and send_tg:
-        try:
-            tg_url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-            tg_payload = {
-                "chat_id": TELEGRAM_CHAT_ID,
-                "text": f"*{title}*\n{body}",
-                "parse_mode": "Markdown",
-            }
-            tg_resp = requests.post(tg_url, json=tg_payload, timeout=REQUEST_TIMEOUT)
-            tg_resp.raise_for_status()
-        except requests.RequestException as e:
-            print(f"Telegram notification failed: {e}")
+        tg_url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+        tg_payload = {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": f"*{title}*\n{body}",
+            "parse_mode": "Markdown",
+        }
+        tg_resp = requests.post(tg_url, json=tg_payload, timeout=10)
+        tg_resp.raise_for_status()
 
     # 3. WhatsApp — ONLY CRITICAL and HIGH from CISA KEV
     send_wa = source == "CISA_KEV" and severity in ("CRITICAL", "HIGH")
@@ -145,22 +132,21 @@ def dispatch_notification(title, body, wa_text, severity, source):
                 "type": "template",
                 "template": {
                     "name": WA_TEMPLATE_NAME,
-                    "language": {"code": "en_US"},
+                    "language": {"code": "en"},
+                    "components": [
+                        {
+                            "type": "body",
+                            "parameters": [{"type": "text", "text": wa_text}],
+                        }
+                    ],
                 },
             }
-            try:
-                wa_resp = requests.post(
-                    wa_url,
-                    headers=wa_headers,
-                    json=wa_payload,
-                    timeout=REQUEST_TIMEOUT,
+            wa_resp = requests.post(wa_url, headers=wa_headers, json=wa_payload, timeout=10)
+            if not wa_resp.ok:
+                print(
+                    f"WhatsApp API Error for {recipient} ({wa_resp.status_code}): {wa_resp.text}"
                 )
-                if not wa_resp.ok:
-                    print(
-                        f"WhatsApp API Error for {recipient} ({wa_resp.status_code}): {wa_resp.text}"
-                    )
-            except requests.RequestException as e:
-                print(f"WhatsApp notification failed for {recipient}: {e}")
+                wa_resp.raise_for_status()
 
 
 def fetch_ghsa(per_page=15):
@@ -174,21 +160,14 @@ def fetch_ghsa(per_page=15):
         "severity": "critical,high",
         "per_page": per_page,
     }
-    resp = requests.get(
-        GHSA_API_URL, headers=headers, params=params, timeout=REQUEST_TIMEOUT
-    )
+    resp = requests.get(GHSA_API_URL, headers=headers, params=params, timeout=15)
     resp.raise_for_status()
     return resp.json()
 
 
 def process_cisa_kev(seen, is_initial_run):
-    try:
-        resp = requests.get(KEV_URL, timeout=REQUEST_TIMEOUT)
-        resp.raise_for_status()
-        vulnerabilities = resp.json().get("vulnerabilities", [])
-    except requests.RequestException as e:
-        print(f"CISA KEV fetch failed (skipping this run): {e}")
-        return 0
+    data = requests.get(KEV_URL, timeout=15).json()
+    vulnerabilities = data.get("vulnerabilities", [])
 
     if is_initial_run:
         seen.update(v["cveID"] for v in vulnerabilities)
@@ -232,10 +211,11 @@ def process_cisa_kev(seen, is_initial_run):
 def process_ghsa(seen, is_initial_run):
     try:
         advisories = fetch_ghsa(per_page=15)
-    except requests.RequestException as e:
-        print(f"GHSA fetch failed (skipping this run): {e}")
+    except Exception as e:
+        print(f"GHSA fetch failed: {e}")
         return 0
 
+    # If upgrading from a CISA-only seen_cves.json, seed current GHSA IDs once without spamming
     has_ghsa_state = any(entry.startswith("GHSA-") for entry in seen)
     if is_initial_run or not has_ghsa_state:
         for adv in advisories:
